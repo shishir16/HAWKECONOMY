@@ -2,6 +2,12 @@
 
 A Textual terminal app for browsing FRED and related public reports. Live sections include rates, unemployment, inflation, GDP, US debt, energy prices, uncertainty, a calendar, a daily briefing, and About.
 
+## Screenshots
+
+![Market Summary](fred_desk/images/s01.jpg)
+
+![US Economic Calendar](fred_desk/images/s02.jpg)
+
 ## Setup
 
 ```powershell
