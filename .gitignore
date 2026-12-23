@@ -1,0 +1,7 @@
+.cache/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.svg
+.pytest_cache/

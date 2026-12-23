@@ -1,0 +1,43 @@
+# HawkEconomy
+
+A Textual terminal app for browsing FRED and related public reports. Live sections include rates, unemployment, inflation, GDP, US debt, energy prices, uncertainty, a calendar, a daily briefing, and About.
+
+## Setup
+
+```powershell
+python -m pip install -r requirements.txt
+python -m fred_desk
+```
+
+Or use a launcher, which installs dependencies and starts the app:
+
+- Windows Command Prompt: `run.bat`
+- PowerShell: `.\run.ps1`
+- macOS / Linux / Git Bash: `./run.sh`
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+## What it does
+
+- Left pane: collapsible Summary, Reports, Calendar, and About sections
+- Right pane: chart on top, briefing box at the bottom; Calendar shows upcoming US events; Summary scores conditions for US equities
+- Live reports: SOFR, overnight SOFR, fed funds, 10-year Treasury, unemployment, inflation, GDP growth, real GDP, US federal debt, debt/GDP, WTI, Brent, gasoline, diesel, natural gas, jet fuel, policy and world uncertainty, geopolitical risk, pandemic uncertainty, WHO COVID cases, and UNHCR refugees
+- Calendar: next 15 days of high/medium US releases, with Expected and Previous when published; select a linked row to open the matching FRED chart
+- Summary: Assessment scores from 1 to 10, plus sector SPDR outlooks for XLB, XLC, XLE, XLF, XLI, XLK, XLP, XLRE, XLU, XLV, and XLY
+- Daily Briefing: one note that combines the summary scores, today's calendar, and the latest releases
+- About: hawk ASCII art and a short description of HawkEconomy
+- Grok: set `XAI_API_KEY` or add a key in Settings (`s`), then ask Grok from the Summary screen
+- Each series is cached under `.cache/<SERIES_ID>/`
+- Cache metadata records the next update time; the app refreshes after that time
+- Uncertainty sources: FRED, the Caldara-Iacoviello geopolitical risk file, WHO, and UNHCR
+- Calendar sources: Investing.com, with Forex Factory as a fallback
+
+## Keys
+
+- `r` refresh the current report, calendar, summary, or daily briefing
+- `a` toggle full history vs the default chart window
+- `s` open Settings for the Grok API key and model
+- `q` quit
+- Click a Summary, Reports, Calendar, or About heading to collapse or expand that section
