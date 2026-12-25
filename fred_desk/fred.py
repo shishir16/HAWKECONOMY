@@ -240,7 +240,7 @@ def resolve_next_update(config: SeriesConfig, now: datetime) -> datetime:
         release_today = datetime.combine(today, config.release_time, tzinfo=CT)
         candidate = today if now < release_today and today.weekday() == 3 else today + timedelta(days=1)
         return datetime.combine(next_thursday(candidate), config.release_time, tzinfo=CT)
-    if config.source == "unhcr":
+    if config.source in {"unhcr", "move"}:
         return fallback_next_update(config, now)
     if config.source == "spread":
         if not config.spread_long:

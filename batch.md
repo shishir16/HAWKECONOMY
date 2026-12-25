@@ -2,7 +2,7 @@
 
 This note covers the evening economy snapshot job: how to schedule it, where files land, and how to maintain the cache.
 
-The job refreshes every live report series, scores the economy, and writes a dated snapshot. The HawkEconomy **History → Economic Dashboard** screen reads those snapshots and charts whether conditions are improving or getting worse.
+The job refreshes every live report series, scores the economy, writes a dated snapshot, and captures CNN's Fear & Greed Index. The HawkEconomy **History → Economic Dashboard** screen reads the economy snapshots. **History → CNN Fear Greed** reads the sentiment cache.
 
 ## What the job does
 
@@ -11,7 +11,8 @@ The job refreshes every live report series, scores the economy, and writes a dat
 3. Force-refreshes every available report series into the local cache.
 4. Builds the same 1-10 market summary used by the desk.
 5. Writes one snapshot for the current Chicago calendar date.
-6. Appends start/finish lines to the cron log.
+6. Captures CNN Fear & Greed and writes `.cache/fear_greed/latest.json` plus a dated file.
+7. Appends start/finish lines to the cron log.
 
 A second run on the same Chicago date overwrites that day's snapshot. Older dates are left unchanged.
 
@@ -28,7 +29,7 @@ The snapshot date is the America/Chicago date at capture time, not the FRED obse
 python3 -m pip install -r requirements.txt
 ```
 
-- Network access to FRED and the other public sources used by the desk
+- Network access to FRED, CNN Fear & Greed, and the other public sources used by the desk
 - Execute permission on the launcher:
 
 ```bash
@@ -46,6 +47,8 @@ Run these from the repository root.
 | `./snapshot.sh` | Capture today's snapshot now |
 | `python3 -m fred_desk snapshot` | Same capture, without the shell wrapper |
 | `python3 -m fred_desk --snapshot` | Alias for the module command |
+| `python3 -m fred_desk fear-greed` | Capture only CNN Fear & Greed |
+| `python3 -m fred_desk.fear_greed` | Same Fear & Greed capture as a standalone module |
 | `./snapshot.sh --print-cron` | Print the crontab lines for this checkout |
 | `./snapshot.sh --install-cron` | Append the job to the current user's crontab |
 
@@ -111,6 +114,9 @@ All batch and desk cache files live under `.cache/` in the repository root. Git 
     YYYY-MM-DD.json
     index.json
     cron.log
+  fear_greed/
+    latest.json
+    YYYY-MM-DD.json
 ```
 
 ### Series cache
@@ -144,6 +150,15 @@ A snapshot JSON file includes:
 
 The dashboard loads every `YYYY-MM-DD.json` file in date order. `index.json` is rewritten after each successful capture.
 
+### Fear & Greed cache
+
+| File | Contents |
+| --- | --- |
+| `.cache/fear_greed/latest.json` | Most recent CNN Fear & Greed capture, including history and component scores |
+| `.cache/fear_greed/YYYY-MM-DD.json` | Evening capture for that Chicago date |
+
+A Fear & Greed JSON file includes the CNN score, rating, prior close, 1-week / 1-month / 1-year comparisons, daily history from 2021-02-01, and the seven component scores. **History → CNN Fear Greed** reads `latest.json` and the dated files.
+
 ## Logs and status
 
 Watch the latest cron output:
@@ -157,17 +172,18 @@ A successful run looks like:
 ```
 [2026-12-25 17:00:01 CST] starting economy snapshot
 Saved 2026-12-25 snapshot  overall 6/10  36 series  -> /path/to/FRED/.cache/snapshots/2026-12-25.json
+Saved CNN Fear & Greed  54.3 Neutral  -> 2026-12-25
 [2026-12-25 17:02:10 CST] snapshot finished
 ```
 
 Exit status:
 
-- `0` — snapshot written
-- `1` — capture failed, usually because no summary series could be loaded
+- `0` — economy snapshot and CNN Fear & Greed written
+- `1` — capture failed, usually because no summary series could be loaded or CNN Fear & Greed could not be saved
 
 If some series fail but at least one summary series loads, the job still writes a snapshot and lists the missing series on stderr. Those names are also stored in the snapshot's `missing` array.
 
-The dashboard can also capture a snapshot immediately: open **History → Economic Dashboard** and press `r`.
+The dashboard can also capture a snapshot immediately: open **History → Economic Dashboard** and press `r`. That refresh also recaptures CNN Fear & Greed. Open **History → CNN Fear Greed** and press `r` to refresh only the sentiment cache.
 
 ## Maintenance
 
@@ -207,10 +223,10 @@ The dashboard will keep working from the remaining dated files. The next capture
 To force the interactive desk to download fresh series without deleting snapshot history:
 
 ```bash
-find .cache -mindepth 1 -maxdepth 1 -type d ! -name snapshots -exec rm -rf {} +
+find .cache -mindepth 1 -maxdepth 1 -type d ! -name snapshots ! -name fear_greed -exec rm -rf {} +
 ```
 
-Do not delete `.cache/snapshots/` unless you intend to erase dashboard history.
+Do not delete `.cache/snapshots/` unless you intend to erase dashboard history. Do not delete `.cache/fear_greed/` unless you intend to erase Fear & Greed captures.
 
 ### Clear the whole cache
 
@@ -265,8 +281,14 @@ Check network access, then run `./snapshot.sh` by hand and read `.cache/snapshot
 **Dashboard says no snapshots**  
 Confirm `.cache/snapshots/YYYY-MM-DD.json` exists, then press `r` on the dashboard or run `./snapshot.sh`.
 
+**CNN Fear and Greed capture failed**  
+CNN rejects requests without a browser User-Agent and CNN Origin/Referer. The snapshot job already sends those headers. Check network access, then run `python3 -m fred_desk fear-greed`.
+
+**CNN Fear Greed screen is empty**  
+Confirm `.cache/fear_greed/latest.json` exists, then press `r` on **History → CNN Fear Greed** or run `./snapshot.sh`.
+
 **Job ran at the wrong hour**  
 Check `crontab -l` for `CRON_TZ=America/Chicago` and hour `17`. Confirm the daemon honors `CRON_TZ`.
 
 **Cron ran, but the dashboard did not change**  
-The desk reads snapshot files when the dashboard is opened or refreshed. Press `r` on **History → Economic Dashboard**.
+The desk reads snapshot files when History is opened or refreshed. Press `r` on **History → Economic Dashboard** or **History → CNN Fear Greed**.

@@ -415,6 +415,31 @@ TREASURY_10Y3Y = SeriesConfig(
     spread_short="DGS3",
 )
 
+STOCK_VIX = SeriesConfig(
+    series_id="VIXCLS",
+    title="Stock Market VIX",
+    release_id=200,
+    release_time=time(8, 30),
+    frequency="daily",
+    units="index",
+    chart_ylabel="Index",
+    default_years=2,
+)
+
+BOND_MOVE = SeriesConfig(
+    series_id="MOVE",
+    title="Bond Market MOVE",
+    release_id=0,
+    release_time=time(16, 30),
+    frequency="daily",
+    units="index",
+    chart_ylabel="Index",
+    default_years=2,
+    source="move",
+    source_name="ICE BofA / Yahoo Finance",
+    page_url="https://finance.yahoo.com/quote/%5EMOVE",
+)
+
 UNHCR_REFUGEES = SeriesConfig(
     series_id="UNHCRREF",
     title="UNHCR Refugees",
@@ -509,6 +534,8 @@ SERIES: dict[str, SeriesConfig] = {
         TREASURY_10Y,
         TREASURY_3Y,
         TREASURY_10Y3Y,
+        STOCK_VIX,
+        BOND_MOVE,
         UNRATE,
         U6RATE,
         ICSA,

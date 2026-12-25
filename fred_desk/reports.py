@@ -263,6 +263,22 @@ REPORTS: tuple[ReportSpec, ...] = (
         series_id="T10Y3Y",
     ),
     ReportSpec(
+        id="stock-vix",
+        nav_label="Stock VIX",
+        title="Stock Market VIX",
+        available=True,
+        summary="Cboe VIX, the equity market's expected 30-day volatility.",
+        series_id="VIXCLS",
+    ),
+    ReportSpec(
+        id="bond-move",
+        nav_label="Bond VIX",
+        title="Bond Market MOVE",
+        available=True,
+        summary="ICE BofA MOVE index, the bond market's implied volatility gauge.",
+        series_id="MOVE",
+    ),
+    ReportSpec(
         id="fed-assets",
         nav_label="Fed Assets",
         title="Fed Total Assets",
@@ -315,6 +331,7 @@ REPORTS: tuple[ReportSpec, ...] = (
 
 REPORT_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Rates", ("sofr", "sofr-overnight", "fed-funds", "treasury-10y", "treasury-10y3y")),
+    ("Volatility", ("stock-vix", "bond-move")),
     (
         "Liquidity & QE",
         (

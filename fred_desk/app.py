@@ -30,6 +30,15 @@ from fred_desk.calendar import (
 )
 from fred_desk.calendar_links import matching_report_id, matching_report_label
 from fred_desk.energy import ENERGY_SERIES, build_energy_briefing
+from fred_desk.fear_greed import (
+    FearGreedSnapshot,
+    fear_greed_briefing,
+    load_fear_greed_latest,
+    load_fear_greed_snapshots,
+    load_or_capture_fear_greed,
+    rating_label,
+    window_fear_greed_history,
+)
 from fred_desk.fiscal import build_fiscal_briefing, quarter_label
 from fred_desk.fred import FetchError, SeriesSnapshot, load_series
 from fred_desk.grok import GrokError, ask_grok
@@ -58,12 +67,15 @@ from fred_desk.summary import (
     summary_context,
 )
 from fred_desk.uncertainty import UNCERTAINTY_SERIES, build_uncertainty_briefing
+from fred_desk.volatility import VOLATILITY_SERIES, build_volatility_briefing
 
 CALENDAR_ID = "economic-calendar"
 SUMMARY_ID = "market-summary"
 BRIEFING_ID = "daily-briefing"
 ABOUT_ID = "about"
 DASHBOARD_ID = "historical-dashboard"
+FEAR_GREED_ID = "cnn-fear-greed"
+FEAR_GREED_YEARS = 2
 DEFAULT_GROK_QUESTION = (
     "Using these HawkEconomy readings, assess whether conditions are favorable "
     "for US equities and which sector SPDRs look most and least supported."
@@ -103,7 +115,7 @@ class FredDeskApp(App[None]):
         width: 1fr;
     }
 
-    #chart-pane, #calendar-pane, #summary-pane, #briefing-pane, #about-pane, #dashboard-pane {
+    #chart-pane, #calendar-pane, #summary-pane, #briefing-pane, #about-pane, #dashboard-pane, #fear-greed-pane {
         height: 1fr;
         padding: 0 1;
     }
@@ -127,12 +139,12 @@ class FredDeskApp(App[None]):
         width: auto;
     }
 
-    #series-title, #calendar-title, #summary-title, #briefing-title, #dashboard-title {
+    #series-title, #calendar-title, #summary-title, #briefing-title, #dashboard-title, #fear-greed-title {
         padding: 1 0 0 0;
         text-style: bold;
     }
 
-    #series-stats, #calendar-meta, #summary-meta, #briefing-meta, #dashboard-meta {
+    #series-stats, #calendar-meta, #summary-meta, #briefing-meta, #dashboard-meta, #fear-greed-meta {
         color: $text-muted;
         padding-bottom: 1;
     }
@@ -146,16 +158,16 @@ class FredDeskApp(App[None]):
         height: 1fr;
     }
 
-    #summary-scroll, #dashboard-scroll {
+    #summary-scroll, #dashboard-scroll, #fear-greed-scroll {
         height: 1fr;
     }
 
-    #overall-chart, #factor-chart {
+    #overall-chart, #factor-chart, #fear-greed-chart, #fear-greed-components {
         height: 14;
         margin-bottom: 1;
     }
 
-    #dashboard-table {
+    #dashboard-table, #fear-greed-table {
         height: 10;
         margin-bottom: 1;
     }
@@ -233,6 +245,8 @@ class FredDeskApp(App[None]):
         self.market_summary: MarketSummary | None = None
         self.daily_briefing: str | None = None
         self.economy_history: list[EconomySnapshot] | None = None
+        self.fear_greed: FearGreedSnapshot | None = None
+        self.fear_greed_history: list[FearGreedSnapshot] | None = None
         self.settings = load_settings()
 
     def compose(self) -> ComposeResult:
@@ -288,6 +302,16 @@ class FredDeskApp(App[None]):
                         yield PlotextPlot(id="factor-chart")
                         yield Label("Snapshot history", id="history-heading")
                         yield DataTable(id="dashboard-table", zebra_stripes=True, cursor_type="row")
+                with Vertical(id="fear-greed-pane"):
+                    yield Label("CNN Fear & Greed", id="fear-greed-title")
+                    yield Label("Loading CNN Fear & Greed…", id="fear-greed-meta")
+                    with VerticalScroll(id="fear-greed-scroll"):
+                        yield Label("Index history", id="fear-greed-history-heading")
+                        yield PlotextPlot(id="fear-greed-chart")
+                        yield Label("Seven CNN components", id="fear-greed-components-heading")
+                        yield PlotextPlot(id="fear-greed-components")
+                        yield Label("Evening captures", id="fear-greed-captures-heading")
+                        yield DataTable(id="fear-greed-table", zebra_stripes=True, cursor_type="row")
                 yield Static("Waiting for SOFR data…", id="insight")
         yield Footer()
 
@@ -298,6 +322,7 @@ class FredDeskApp(App[None]):
         self.query_one("#briefing-pane", Vertical).display = False
         self.query_one("#about-pane", Horizontal).display = False
         self.query_one("#dashboard-pane", Vertical).display = False
+        self.query_one("#fear-greed-pane", Vertical).display = False
         table = self.query_one("#calendar-table", DataTable)
         table.add_columns("When", "Impact", "Event", "Actual", "Expected", "Previous", "Chart")
         assessment = self.query_one("#assessment-table", DataTable)
@@ -306,6 +331,8 @@ class FredDeskApp(App[None]):
         sectors.add_columns("ETF", "Sector", "Score", "Outlook", "Why")
         history_table = self.query_one("#dashboard-table", DataTable)
         history_table.add_columns("Date", "Overall", "Change", "Trend", "Captured")
+        fear_greed_table = self.query_one("#fear-greed-table", DataTable)
+        fear_greed_table.add_columns("Date", "Score", "Rating", "Prior close", "Captured")
         self._build_nav_tree()
         self.load_current_report()
 
@@ -329,10 +356,11 @@ class FredDeskApp(App[None]):
                     first_leaf = leaf
         calendar_node = tree.root.add("Calendar", expand=True)
         calendar_node.add_leaf("Economic Calendar", data=CALENDAR_ID)
-        about_node = tree.root.add("About", expand=True)
-        about_node.add_leaf("About HawkEconomy", data=ABOUT_ID)
         history_node = tree.root.add("History", expand=True)
         history_node.add_leaf("Economic Dashboard", data=DASHBOARD_ID)
+        history_node.add_leaf("CNN Fear Greed", data=FEAR_GREED_ID)
+        about_node = tree.root.add("About", expand=True)
+        about_node.add_leaf("About HawkEconomy", data=ABOUT_ID)
         if first_leaf is not None:
             tree.select_node(first_leaf)
 
@@ -359,6 +387,9 @@ class FredDeskApp(App[None]):
         if node_id == DASHBOARD_ID:
             self.show_dashboard()
             return
+        if node_id == FEAR_GREED_ID:
+            self.show_fear_greed()
+            return
         self.show_report(str(node_id))
 
     def _hide_main_panes(self) -> None:
@@ -368,6 +399,7 @@ class FredDeskApp(App[None]):
         self.query_one("#briefing-pane", Vertical).display = False
         self.query_one("#about-pane", Horizontal).display = False
         self.query_one("#dashboard-pane", Vertical).display = False
+        self.query_one("#fear-greed-pane", Vertical).display = False
 
     def _show_about_pane(self) -> None:
         self._hide_main_panes()
@@ -392,6 +424,10 @@ class FredDeskApp(App[None]):
     def _show_dashboard_pane(self) -> None:
         self._hide_main_panes()
         self.query_one("#dashboard-pane", Vertical).display = True
+
+    def _show_fear_greed_pane(self) -> None:
+        self._hide_main_panes()
+        self.query_one("#fear-greed-pane", Vertical).display = True
 
     def show_calendar(self) -> None:
         self.current_report_id = CALENDAR_ID
@@ -441,6 +477,16 @@ class FredDeskApp(App[None]):
             return
         self.render_dashboard()
 
+    def show_fear_greed(self) -> None:
+        self.current_report_id = FEAR_GREED_ID
+        self._show_fear_greed_pane()
+        if self.fear_greed is None:
+            self.query_one("#fear-greed-meta", Label).update("Loading CNN Fear & Greed…")
+            self.query_one("#insight", Static).update("Waiting for CNN Fear & Greed…")
+            self.load_fear_greed()
+            return
+        self.render_fear_greed()
+
     def show_report(self, report_id: str) -> None:
         report = report_by_id(report_id)
         self.current_report_id = report.id
@@ -488,11 +534,20 @@ class FredDeskApp(App[None]):
         if self.current_report_id == DASHBOARD_ID:
             self.load_dashboard(capture=True)
             return
+        if self.current_report_id == FEAR_GREED_ID:
+            self.load_fear_greed(force=True)
+            return
         report = self.current_report()
         if report.available and report.series_id:
             self.load_current_report(force_refresh=True)
 
     def action_toggle_history(self) -> None:
+        if self.current_report_id == FEAR_GREED_ID:
+            if self.fear_greed is None:
+                return
+            self.show_full_history = not self.show_full_history
+            self.render_fear_greed()
+            return
         if self.current_report_id in {CALENDAR_ID, SUMMARY_ID, BRIEFING_ID, ABOUT_ID, DASHBOARD_ID}:
             return
         report = self.current_report()
@@ -503,7 +558,14 @@ class FredDeskApp(App[None]):
 
     @work(exclusive=True)
     async def load_current_report(self, force_refresh: bool = False) -> None:
-        if self.current_report_id in {CALENDAR_ID, SUMMARY_ID, BRIEFING_ID, ABOUT_ID, DASHBOARD_ID}:
+        if self.current_report_id in {
+            CALENDAR_ID,
+            SUMMARY_ID,
+            BRIEFING_ID,
+            ABOUT_ID,
+            DASHBOARD_ID,
+            FEAR_GREED_ID,
+        }:
             return
         report = self.current_report()
         if not report.available or not report.series_id:
@@ -675,6 +737,8 @@ class FredDeskApp(App[None]):
             if capture or not history:
                 await asyncio.to_thread(capture_snapshot, True)
                 history = await asyncio.to_thread(load_snapshots)
+                self.fear_greed = await asyncio.to_thread(load_fear_greed_latest)
+                self.fear_greed_history = await asyncio.to_thread(load_fear_greed_snapshots)
         except Exception as exc:  # noqa: BLE001
             self.loading = False
             meta.update("Dashboard load failed")
@@ -778,6 +842,114 @@ class FredDeskApp(App[None]):
             previous_overall = item.overall
 
         self.query_one("#insight", Static).update(dashboard_briefing(history))
+
+    @work(exclusive=True, group="fear-greed")
+    async def load_fear_greed(self, force: bool = False) -> None:
+        self.loading = True
+        meta = self.query_one("#fear-greed-meta", Label)
+        insight = self.query_one("#insight", Static)
+        meta.update(
+            "Capturing CNN Fear & Greed…" if force else "Loading CNN Fear & Greed…"
+        )
+        try:
+            snapshot = await asyncio.to_thread(load_or_capture_fear_greed, force)
+            history = await asyncio.to_thread(load_fear_greed_snapshots)
+        except Exception as exc:  # noqa: BLE001
+            self.loading = False
+            meta.update("CNN Fear & Greed load failed")
+            insight.update(f"[b]Could not load CNN Fear & Greed[/b]\n{exc}")
+            return
+
+        self.fear_greed = snapshot
+        self.fear_greed_history = history
+        self.loading = False
+        if self.current_report_id == FEAR_GREED_ID:
+            self.render_fear_greed()
+
+    def render_fear_greed(self) -> None:
+        snapshot = self.fear_greed
+        history = self.fear_greed_history or []
+        self.query_one("#fear-greed-title", Label).update("CNN Fear & Greed")
+        table = self.query_one("#fear-greed-table", DataTable)
+        table.clear()
+
+        index_chart = self.query_one("#fear-greed-chart", PlotextPlot)
+        component_chart = self.query_one("#fear-greed-components", PlotextPlot)
+        index_plt = index_chart.plt
+        component_plt = component_chart.plt
+        index_plt.clf()
+        component_plt.clf()
+
+        if snapshot is None:
+            self.query_one("#fear-greed-meta", Label).update(
+                "No CNN Fear & Greed reading yet  |  press r to capture  |  cron: ./snapshot.sh at 5:00 PM CT"
+            )
+            index_plt.title("No Fear & Greed history yet")
+            component_plt.title("No component scores yet")
+            index_chart.refresh()
+            component_chart.refresh()
+            self.query_one("#insight", Static).update(fear_greed_briefing(None))
+            return
+
+        years = None if self.show_full_history else FEAR_GREED_YEARS
+        points = window_fear_greed_history(snapshot.history, years)
+        history_label = (
+            "full history" if self.show_full_history else f"last {FEAR_GREED_YEARS} years"
+        )
+        self.query_one("#fear-greed-meta", Label).update(
+            f"{snapshot.score:.1f}  {rating_label(snapshot.rating)}  |  "
+            f"prior close {snapshot.previous_close:.1f}  |  "
+            f"1 week {snapshot.previous_1_week:.1f}  |  "
+            f"1 month {snapshot.previous_1_month:.1f}  |  "
+            f"{history_label}"
+        )
+
+        index_plt.date_form("Y-m-d")
+        index_plt.plot(
+            [item.date for item in points],
+            [item.score for item in points],
+            marker="braille",
+            color="cyan",
+        )
+        index_plt.hline(50, color="gray")
+        index_plt.title("CNN Fear & Greed Index")
+        index_plt.xlabel("Date")
+        index_plt.ylabel("0 fear  ·  100 greed")
+        index_plt.ylim(0, 100)
+        index_chart.refresh()
+
+        short_names = {
+            "Market momentum": "Mom",
+            "Price strength": "Str",
+            "Price breadth": "Brd",
+            "Put/call options": "P/C",
+            "Market volatility": "Vol",
+            "Junk bond demand": "Junk",
+            "Safe haven demand": "Haven",
+        }
+        if snapshot.components:
+            component_plt.bar(
+                [short_names.get(item.name, item.name) for item in snapshot.components],
+                [item.score for item in snapshot.components],
+                color="cyan",
+            )
+        component_plt.title("CNN Fear & Greed components")
+        component_plt.xlabel("Component")
+        component_plt.ylabel("Score")
+        component_plt.ylim(0, 100)
+        component_chart.refresh()
+
+        for item in history:
+            table.add_row(
+                item.date,
+                f"{item.score:.1f}",
+                rating_label(item.rating),
+                f"{item.previous_close:.1f}",
+                item.captured_at.replace("T", " "),
+                key=item.date,
+            )
+
+        self.query_one("#insight", Static).update(fear_greed_briefing(snapshot))
 
     def open_linked_report(self, report_id: str) -> None:
         tree = self.query_one("#nav-tree", Tree)
@@ -1008,6 +1180,8 @@ class FredDeskApp(App[None]):
             briefing = build_liquidity_briefing(snapshot)
         elif config.series_id in UNCERTAINTY_SERIES:
             briefing = build_uncertainty_briefing(snapshot)
+        elif config.series_id in VOLATILITY_SERIES:
+            briefing = build_volatility_briefing(snapshot)
         else:
             briefing = build_labor_briefing(snapshot)
         self.query_one("#insight", Static).update(briefing)

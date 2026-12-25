@@ -115,6 +115,37 @@ def fetch_unhcr_refugees_csv() -> tuple[str, str | None]:
     return observations_to_csv(rows), f"UNHCR population API through {latest}"
 
 
+def fetch_move_csv() -> tuple[str, str | None]:
+    from zoneinfo import ZoneInfo
+
+    end = int(datetime.now(tz=ZoneInfo("America/New_York")).timestamp()) + 86400
+    url = (
+        "https://query1.finance.yahoo.com/v8/finance/chart/%5EMOVE"
+        f"?interval=1d&period1=1037111400&period2={end}"
+    )
+    try:
+        payload = json.loads(fetch_text(url, timeout=45.0))
+    except json.JSONDecodeError as exc:
+        raise FetchError("Yahoo MOVE chart API returned invalid JSON") from exc
+
+    result = ((payload.get("chart") or {}).get("result") or [None])[0]
+    if not result:
+        raise FetchError("Yahoo MOVE chart API returned no result")
+    timestamps = result.get("timestamp") or []
+    closes = (((result.get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+    ny = ZoneInfo("America/New_York")
+    rows: list[tuple[date, float]] = []
+    for stamp, close in zip(timestamps, closes):
+        if close is None:
+            continue
+        rows.append((datetime.fromtimestamp(stamp, ny).date(), float(close)))
+    if not rows:
+        raise FetchError("Yahoo MOVE chart API contained no usable observations")
+    rows.sort(key=lambda item: item[0])
+    latest = rows[-1][0].isoformat()
+    return observations_to_csv(rows), f"Yahoo Finance MOVE through {latest}"
+
+
 def fetch_external_csv(config: SeriesConfig) -> tuple[str, str | None]:
     if config.source == "gpr":
         return fetch_gpr_csv()
@@ -122,6 +153,8 @@ def fetch_external_csv(config: SeriesConfig) -> tuple[str, str | None]:
         return fetch_who_covid_csv()
     if config.source == "unhcr":
         return fetch_unhcr_refugees_csv()
+    if config.source == "move":
+        return fetch_move_csv()
     raise FetchError(f"Unsupported source {config.source} for {config.series_id}")
 
 

@@ -23,6 +23,8 @@ EVENT_REPORT_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("3-year", "3 year"), "treasury-10y3y"),
     (("bond auction", "tips auction"), "treasury-10y"),
     (("sofr",), "sofr-overnight"),
+    (("vix",), "stock-vix"),
+    (("move index", "bond volatility"), "bond-move"),
     (("h.4.1", "fed balance", "balance sheet"), "fed-assets"),
     (("reverse repo", "overnight rrp", "rrp"), "reverse-repo"),
     (("money supply", "m2"), "m2"),

@@ -12,8 +12,13 @@ class FetchError(RuntimeError):
     """Raised when a FRED page or CSV cannot be downloaded."""
 
 
-def fetch_bytes(url: str, timeout: float = 30.0) -> bytes:
-    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+def fetch_bytes(
+    url: str, timeout: float = 30.0, headers: dict[str, str] | None = None
+) -> bytes:
+    request_headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
+    if headers:
+        request_headers.update(headers)
+    request = Request(url, headers=request_headers)
     try:
         with urlopen(request, timeout=timeout) as response:
             return response.read()
@@ -25,5 +30,9 @@ def fetch_bytes(url: str, timeout: float = 30.0) -> bytes:
         raise FetchError(f"Timed out fetching {url}") from exc
 
 
-def fetch_text(url: str, timeout: float = 30.0) -> str:
-    return fetch_bytes(url, timeout=timeout).decode("utf-8", errors="replace")
+def fetch_text(
+    url: str, timeout: float = 30.0, headers: dict[str, str] | None = None
+) -> str:
+    return fetch_bytes(url, timeout=timeout, headers=headers).decode(
+        "utf-8", errors="replace"
+    )

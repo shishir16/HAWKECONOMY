@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from fred_desk.fear_greed import capture_fear_greed, load_fear_greed_latest, rating_label
 from fred_desk.fred import SeriesSnapshot, load_series
 from fred_desk.inflation import yoy_observations
 from fred_desk.labor import format_value
@@ -207,6 +208,21 @@ def capture_snapshot(force_refresh: bool = True) -> EconomySnapshot:
         notes=tuple(summary.notes),
     )
     save_snapshot(snapshot)
+    try:
+        capture_fear_greed()
+    except Exception as exc:  # noqa: BLE001
+        snapshot = EconomySnapshot(
+            date=snapshot.date,
+            captured_at=snapshot.captured_at,
+            timezone=snapshot.timezone,
+            overall=snapshot.overall,
+            factors=snapshot.factors,
+            sectors=snapshot.sectors,
+            series=snapshot.series,
+            missing=snapshot.missing + (f"FEAR_GREED: {exc}",),
+            notes=snapshot.notes,
+        )
+        save_snapshot(snapshot)
     return snapshot
 
 
@@ -296,19 +312,38 @@ def dashboard_briefing(history: list[EconomySnapshot]) -> str:
 
 
 def run_snapshot() -> int:
+    snapshot = None
+    economy_failed = False
     try:
         snapshot = capture_snapshot(force_refresh=True)
     except Exception as exc:  # noqa: BLE001
+        economy_failed = True
         print(f"Economy snapshot failed: {exc}", file=sys.stderr)
+
+    if snapshot is not None:
+        path = snapshot_path(snapshot.date)
+        print(
+            f"Saved {snapshot.date} snapshot  overall {snapshot.overall}/10  "
+            f"{len(snapshot.series)} series  -> {path}"
+        )
+        if snapshot.missing:
+            print("Missing series: " + "; ".join(snapshot.missing), file=sys.stderr)
+
+    fear_greed = None
+    try:
+        fear_greed = load_fear_greed_latest()
+        today = snapshot.date if snapshot is not None else None
+        if fear_greed is None or today is None or fear_greed.date != today:
+            fear_greed = capture_fear_greed()
+    except Exception as exc:  # noqa: BLE001
+        print(f"CNN Fear and Greed capture failed: {exc}", file=sys.stderr)
         return 1
-    path = snapshot_path(snapshot.date)
+
     print(
-        f"Saved {snapshot.date} snapshot  overall {snapshot.overall}/10  "
-        f"{len(snapshot.series)} series  -> {path}"
+        f"Saved CNN Fear & Greed  {fear_greed.score:.1f} "
+        f"{rating_label(fear_greed.rating)}  -> {fear_greed.date}"
     )
-    if snapshot.missing:
-        print("Missing series: " + "; ".join(snapshot.missing), file=sys.stderr)
-    return 0
+    return 1 if economy_failed else 0
 
 
 if __name__ == "__main__":
