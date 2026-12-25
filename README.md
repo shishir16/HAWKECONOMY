@@ -21,6 +21,15 @@ Or use a launcher, which installs dependencies and starts the app:
 - PowerShell: `.\run.ps1`
 - macOS / Linux / Git Bash: `./run.sh`
 
+Four HawkEconomy instances in tmux on Linux:
+
+```bash
+chmod +x t4.sh
+./t4.sh
+```
+
+`./t4.sh` opens a 2x2 tmux session named `hawkeconomy-t4`. Run it again to reattach. Set `T4_SESSION` to use a different session name.
+
 Evening snapshots on Linux:
 
 ```bash
