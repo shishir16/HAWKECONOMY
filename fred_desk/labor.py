@@ -28,12 +28,16 @@ def window_observations(
 
 def format_value(config: SeriesConfig, value: float) -> str:
     if config.units == "percent" or config.transform == "yoy":
-        digits = 3 if config.series_id in {"SOFR30DAYAVG", "SOFR", "DFF", "DGS10"} else 1
+        digits = 3 if config.series_id in {"SOFR30DAYAVG", "SOFR", "DFF", "DGS10", "DGS3", "T10Y3Y"} else 1
         return f"{value:.{digits}f}%"
     if config.units == "billions":
         return f"${value / 1000:.2f} tn" if abs(value) >= 1000 else f"${value:,.1f} bn"
     if config.units == "millions":
-        return f"${value / 1_000_000:.2f} tn"
+        if abs(value) >= 1_000_000:
+            return f"${value / 1_000_000:.2f} tn"
+        if abs(value) >= 1000:
+            return f"${value / 1000:.1f} bn"
+        return f"${value:,.0f} mn"
     if config.units == "index":
         if abs(value) < 10:
             return f"{value:.2f}"
@@ -61,7 +65,12 @@ def format_change(config: SeriesConfig, delta: float) -> str:
         return f"{sign}${amount / 1000:.2f} tn" if amount >= 1000 else f"{sign}${amount:,.1f} bn"
     if config.units == "millions":
         sign = "+" if delta > 0 else "-"
-        return f"{sign}${abs(delta) / 1_000_000:.2f} tn"
+        amount = abs(delta)
+        if amount >= 1_000_000:
+            return f"{sign}${amount / 1_000_000:.2f} tn"
+        if amount >= 1000:
+            return f"{sign}${amount / 1000:.1f} bn"
+        return f"{sign}${amount:,.0f} mn"
     if config.units == "index":
         sign = "+" if delta > 0 else ""
         if abs(delta) < 10:

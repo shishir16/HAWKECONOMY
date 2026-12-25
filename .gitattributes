@@ -1,0 +1,2 @@
+# Keep Unix launchers executable on Linux and macOS.
+*.sh text eol=lf

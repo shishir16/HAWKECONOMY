@@ -35,10 +35,20 @@ from fred_desk.fred import FetchError, SeriesSnapshot, load_series
 from fred_desk.grok import GrokError, ask_grok
 from fred_desk.inflation import build_inflation_briefing, display_observations
 from fred_desk.labor import build_labor_briefing, format_value, window_observations
-from fred_desk.rates import RATE_SERIES, build_rates_briefing
+from fred_desk.liquidity import LIQUIDITY_SERIES, build_liquidity_briefing
+from fred_desk.rates import EMA_SERIES, RATE_SERIES, build_rates_briefing, ema_observations
 from fred_desk.reports import REPORT_GROUPS, REPORTS, ReportSpec, report_by_id
 from fred_desk.series import series_by_id
 from fred_desk.settings import Settings, load_settings, save_settings
+from fred_desk.snapshot import (
+    EconomySnapshot,
+    capture_snapshot,
+    dashboard_briefing,
+    factor_changes,
+    load_snapshots,
+    overall_change,
+    trend_label,
+)
 from fred_desk.sofr import build_sofr_briefing
 from fred_desk.summary import (
     MarketSummary,
@@ -53,6 +63,7 @@ CALENDAR_ID = "economic-calendar"
 SUMMARY_ID = "market-summary"
 BRIEFING_ID = "daily-briefing"
 ABOUT_ID = "about"
+DASHBOARD_ID = "historical-dashboard"
 DEFAULT_GROK_QUESTION = (
     "Using these HawkEconomy readings, assess whether conditions are favorable "
     "for US equities and which sector SPDRs look most and least supported."
@@ -61,7 +72,7 @@ DEFAULT_GROK_QUESTION = (
 
 class FredDeskApp(App[None]):
     TITLE = APP_NAME
-    SUB_TITLE = "Economic reports, calendar, summary, and briefing"
+    SUB_TITLE = "Economic reports, calendar, summary, briefing, and history"
     CSS = """
     Screen {
         layout: vertical;
@@ -92,7 +103,7 @@ class FredDeskApp(App[None]):
         width: 1fr;
     }
 
-    #chart-pane, #calendar-pane, #summary-pane, #briefing-pane, #about-pane {
+    #chart-pane, #calendar-pane, #summary-pane, #briefing-pane, #about-pane, #dashboard-pane {
         height: 1fr;
         padding: 0 1;
     }
@@ -116,12 +127,12 @@ class FredDeskApp(App[None]):
         width: auto;
     }
 
-    #series-title, #calendar-title, #summary-title, #briefing-title {
+    #series-title, #calendar-title, #summary-title, #briefing-title, #dashboard-title {
         padding: 1 0 0 0;
         text-style: bold;
     }
 
-    #series-stats, #calendar-meta, #summary-meta, #briefing-meta {
+    #series-stats, #calendar-meta, #summary-meta, #briefing-meta, #dashboard-meta {
         color: $text-muted;
         padding-bottom: 1;
     }
@@ -135,8 +146,18 @@ class FredDeskApp(App[None]):
         height: 1fr;
     }
 
-    #summary-scroll {
+    #summary-scroll, #dashboard-scroll {
         height: 1fr;
+    }
+
+    #overall-chart, #factor-chart {
+        height: 14;
+        margin-bottom: 1;
+    }
+
+    #dashboard-table {
+        height: 10;
+        margin-bottom: 1;
     }
 
     #assessment-table, #sector-table {
@@ -211,6 +232,7 @@ class FredDeskApp(App[None]):
         self.calendar_result: CalendarResult | None = None
         self.market_summary: MarketSummary | None = None
         self.daily_briefing: str | None = None
+        self.economy_history: list[EconomySnapshot] | None = None
         self.settings = load_settings()
 
     def compose(self) -> ComposeResult:
@@ -256,6 +278,16 @@ class FredDeskApp(App[None]):
                         yield Static(load_hawk_ascii(), id="about-art", markup=False)
                     with VerticalScroll(id="about-copy-pane"):
                         yield Static(about_markup(), id="about-copy", markup=True)
+                with Vertical(id="dashboard-pane"):
+                    yield Label("Historical Economic Dashboard", id="dashboard-title")
+                    yield Label("Loading snapshot history…", id="dashboard-meta")
+                    with VerticalScroll(id="dashboard-scroll"):
+                        yield Label("Overall score by evening snapshot", id="overall-heading")
+                        yield PlotextPlot(id="overall-chart")
+                        yield Label("Factor change versus previous snapshot", id="factor-heading")
+                        yield PlotextPlot(id="factor-chart")
+                        yield Label("Snapshot history", id="history-heading")
+                        yield DataTable(id="dashboard-table", zebra_stripes=True, cursor_type="row")
                 yield Static("Waiting for SOFR data…", id="insight")
         yield Footer()
 
@@ -265,12 +297,15 @@ class FredDeskApp(App[None]):
         self.query_one("#summary-pane", Vertical).display = False
         self.query_one("#briefing-pane", Vertical).display = False
         self.query_one("#about-pane", Horizontal).display = False
+        self.query_one("#dashboard-pane", Vertical).display = False
         table = self.query_one("#calendar-table", DataTable)
         table.add_columns("When", "Impact", "Event", "Actual", "Expected", "Previous", "Chart")
         assessment = self.query_one("#assessment-table", DataTable)
         assessment.add_columns("Factor", "Score", "Reading", "Why")
         sectors = self.query_one("#sector-table", DataTable)
         sectors.add_columns("ETF", "Sector", "Score", "Outlook", "Why")
+        history_table = self.query_one("#dashboard-table", DataTable)
+        history_table.add_columns("Date", "Overall", "Change", "Trend", "Captured")
         self._build_nav_tree()
         self.load_current_report()
 
@@ -296,6 +331,8 @@ class FredDeskApp(App[None]):
         calendar_node.add_leaf("Economic Calendar", data=CALENDAR_ID)
         about_node = tree.root.add("About", expand=True)
         about_node.add_leaf("About HawkEconomy", data=ABOUT_ID)
+        history_node = tree.root.add("History", expand=True)
+        history_node.add_leaf("Economic Dashboard", data=DASHBOARD_ID)
         if first_leaf is not None:
             tree.select_node(first_leaf)
 
@@ -319,6 +356,9 @@ class FredDeskApp(App[None]):
         if node_id == ABOUT_ID:
             self.show_about()
             return
+        if node_id == DASHBOARD_ID:
+            self.show_dashboard()
+            return
         self.show_report(str(node_id))
 
     def _hide_main_panes(self) -> None:
@@ -327,6 +367,7 @@ class FredDeskApp(App[None]):
         self.query_one("#summary-pane", Vertical).display = False
         self.query_one("#briefing-pane", Vertical).display = False
         self.query_one("#about-pane", Horizontal).display = False
+        self.query_one("#dashboard-pane", Vertical).display = False
 
     def _show_about_pane(self) -> None:
         self._hide_main_panes()
@@ -347,6 +388,10 @@ class FredDeskApp(App[None]):
     def _show_summary_pane(self) -> None:
         self._hide_main_panes()
         self.query_one("#summary-pane", Vertical).display = True
+
+    def _show_dashboard_pane(self) -> None:
+        self._hide_main_panes()
+        self.query_one("#dashboard-pane", Vertical).display = True
 
     def show_calendar(self) -> None:
         self.current_report_id = CALENDAR_ID
@@ -385,6 +430,16 @@ class FredDeskApp(App[None]):
             "[b]About HawkEconomy[/b]  A terminal desk for US economic reports, "
             "the release calendar, market scores, and a daily briefing."
         )
+
+    def show_dashboard(self) -> None:
+        self.current_report_id = DASHBOARD_ID
+        self._show_dashboard_pane()
+        if self.economy_history is None:
+            self.query_one("#dashboard-meta", Label).update("Loading snapshot history…")
+            self.query_one("#insight", Static).update("Waiting for historical snapshots…")
+            self.load_dashboard()
+            return
+        self.render_dashboard()
 
     def show_report(self, report_id: str) -> None:
         report = report_by_id(report_id)
@@ -430,12 +485,15 @@ class FredDeskApp(App[None]):
             return
         if self.current_report_id == ABOUT_ID:
             return
+        if self.current_report_id == DASHBOARD_ID:
+            self.load_dashboard(capture=True)
+            return
         report = self.current_report()
         if report.available and report.series_id:
             self.load_current_report(force_refresh=True)
 
     def action_toggle_history(self) -> None:
-        if self.current_report_id in {CALENDAR_ID, SUMMARY_ID, BRIEFING_ID, ABOUT_ID}:
+        if self.current_report_id in {CALENDAR_ID, SUMMARY_ID, BRIEFING_ID, ABOUT_ID, DASHBOARD_ID}:
             return
         report = self.current_report()
         if report.id not in self.snapshots:
@@ -445,7 +503,7 @@ class FredDeskApp(App[None]):
 
     @work(exclusive=True)
     async def load_current_report(self, force_refresh: bool = False) -> None:
-        if self.current_report_id in {CALENDAR_ID, SUMMARY_ID, BRIEFING_ID, ABOUT_ID}:
+        if self.current_report_id in {CALENDAR_ID, SUMMARY_ID, BRIEFING_ID, ABOUT_ID, DASHBOARD_ID}:
             return
         report = self.current_report()
         if not report.available or not report.series_id:
@@ -606,6 +664,121 @@ class FredDeskApp(App[None]):
             "the economic calendar, and the latest HawkEconomy releases."
         )
 
+    @work(exclusive=True, group="dashboard")
+    async def load_dashboard(self, capture: bool = False) -> None:
+        self.loading = True
+        meta = self.query_one("#dashboard-meta", Label)
+        insight = self.query_one("#insight", Static)
+        meta.update("Capturing today's snapshot…" if capture else "Loading snapshot history…")
+        try:
+            history = await asyncio.to_thread(load_snapshots)
+            if capture or not history:
+                await asyncio.to_thread(capture_snapshot, True)
+                history = await asyncio.to_thread(load_snapshots)
+        except Exception as exc:  # noqa: BLE001
+            self.loading = False
+            meta.update("Dashboard load failed")
+            insight.update(f"[b]Could not load historical dashboard[/b]\n{exc}")
+            return
+
+        self.economy_history = history
+        self.loading = False
+        if self.current_report_id == DASHBOARD_ID:
+            self.render_dashboard()
+
+    def render_dashboard(self) -> None:
+        history = self.economy_history or []
+        self.query_one("#dashboard-title", Label).update("Historical Economic Dashboard")
+        table = self.query_one("#dashboard-table", DataTable)
+        table.clear()
+
+        overall_chart = self.query_one("#overall-chart", PlotextPlot)
+        factor_chart = self.query_one("#factor-chart", PlotextPlot)
+        overall_plt = overall_chart.plt
+        factor_plt = factor_chart.plt
+        overall_plt.clf()
+        factor_plt.clf()
+
+        if not history:
+            self.query_one("#dashboard-meta", Label).update(
+                "No snapshots yet  |  press r to capture today  |  cron: ./snapshot.sh at 5:00 PM CT"
+            )
+            overall_plt.title("No overall-score history yet")
+            factor_plt.title("No factor history yet")
+            overall_chart.refresh()
+            factor_chart.refresh()
+            self.query_one("#insight", Static).update(dashboard_briefing(history))
+            return
+
+        latest = history[-1]
+        change = overall_change(history)
+        trend = trend_label(change)
+        change_text = "n/a" if change is None else f"{change:+d}"
+        self.query_one("#dashboard-meta", Label).update(
+            f"{latest.date}  |  Overall {latest.overall}/10  |  {trend} ({change_text})  |  "
+            f"{len(history)} snapshot{'s' if len(history) != 1 else ''}  |  10 = most favorable"
+        )
+
+        window = history[-30:]
+        overall_plt.bar(
+            [item.date[5:] for item in window],
+            [item.overall for item in window],
+            color="cyan",
+        )
+        overall_plt.title("Overall economy score by snapshot date")
+        overall_plt.xlabel("Date")
+        overall_plt.ylabel("Score 1-10")
+        overall_plt.ylim(0, 10)
+        overall_chart.refresh()
+
+        short_names = {
+            "Unemployment": "Jobs",
+            "Inflation": "Infl",
+            "Growth": "Growth",
+            "Rates": "Rates",
+            "Liquidity": "Liq",
+            "Energy": "Energy",
+            "Uncertainty": "Unc",
+            "Debt": "Debt",
+        }
+        if change is None:
+            labels = [short_names.get(factor.name, factor.name) for factor in latest.factors]
+            values = [factor.score for factor in latest.factors]
+            self.query_one("#factor-heading", Label).update(
+                "Latest factor scores  |  higher is more favorable"
+            )
+            factor_plt.bar(labels, values, color="cyan")
+            factor_plt.title("Current factor scores")
+            factor_plt.ylabel("Score 1-10")
+            factor_plt.ylim(0, 10)
+        else:
+            rows = factor_changes(history)
+            labels = [short_names.get(name, name) for name, _, _, _ in rows]
+            values = [delta for _, _, _, delta in rows]
+            self.query_one("#factor-heading", Label).update(
+                "Factor change versus previous snapshot  |  up = improving, down = getting worse"
+            )
+            factor_plt.bar(labels, values, color="cyan")
+            factor_plt.title("Factor score change")
+            factor_plt.ylabel("Change")
+        factor_plt.xlabel("Factor")
+        factor_chart.refresh()
+
+        previous_overall = None
+        for item in history:
+            delta = None if previous_overall is None else item.overall - previous_overall
+            table.add_row(
+                item.date,
+                f"{item.overall}/10",
+                "—" if delta is None else f"{delta:+d}",
+                "—" if delta is None else trend_label(delta),
+                item.captured_at.replace("T", " "),
+                key=item.date,
+            )
+            previous_overall = item.overall
+
+        self.query_one("#insight", Static).update(dashboard_briefing(history))
+
     def open_linked_report(self, report_id: str) -> None:
         tree = self.query_one("#nav-tree", Tree)
 
@@ -750,12 +923,24 @@ class FredDeskApp(App[None]):
 
         self.query_one("#series-title", Label).update(snapshot.meta.title)
         warning = f"  |  {snapshot.meta.warning}" if snapshot.meta.warning else ""
-        self.query_one("#series-stats", Label).update(
+        stats_line = (
             f"{format_value(config, latest.value)} on {latest_label}  |  "
             f"next update {snapshot.meta.next_update_date} "
             f"{snapshot.meta.next_update_time}  |  {cache_label}  |  "
             f"{history_label}{warning}"
         )
+        ema_window: list = []
+        if config.series_id in EMA_SERIES:
+            ema_window = window_observations(ema_observations(display), years)
+            if ema_window:
+                stats_line = (
+                    f"{format_value(config, latest.value)} on {latest_label}  |  "
+                    f"50 EMA {format_value(config, ema_window[-1].value)}  |  "
+                    f"next update {snapshot.meta.next_update_date} "
+                    f"{snapshot.meta.next_update_time}  |  {cache_label}  |  "
+                    f"{history_label}{warning}"
+                )
+        self.query_one("#series-stats", Label).update(stats_line)
 
         chart = self.query_one("#series-chart", PlotextPlot)
         plt = chart.plt
@@ -764,9 +949,17 @@ class FredDeskApp(App[None]):
         if config.units == "number":
             scale, ylabel = 1000.0, "Thousands"
         elif config.units == "billions":
-            scale, ylabel = 1000.0, "Trillions"
+            peak = max(abs(item.value) for item in observations)
+            if peak >= 1000:
+                scale, ylabel = 1000.0, "Trillions"
+            else:
+                scale, ylabel = 1.0, "Billions"
         elif config.units == "millions":
-            scale, ylabel = 1_000_000.0, "Trillions"
+            peak = max(abs(item.value) for item in observations)
+            if peak >= 1_000_000:
+                scale, ylabel = 1_000_000.0, "Trillions"
+            else:
+                scale, ylabel = 1000.0, "Billions"
         elif config.units == "cases":
             scale, ylabel = 1000.0, "Thousands"
         elif config.units == "people":
@@ -778,7 +971,24 @@ class FredDeskApp(App[None]):
             [item.value / scale for item in observations],
             marker="braille",
             color="cyan",
+            label=(
+                "10Y yield"
+                if config.series_id == "DGS10"
+                else "10Y-3Y spread"
+                if config.series_id == "T10Y3Y"
+                else None
+            ),
         )
+        if ema_window:
+            plt.plot(
+                [item.date.isoformat() for item in ema_window],
+                [item.value / scale for item in ema_window],
+                marker="braille",
+                color="yellow",
+                label="50 EMA",
+            )
+        if config.series_id == "T10Y3Y":
+            plt.hline(0, color="gray")
         plt.title(f"{config.title} ({ylabel})")
         plt.xlabel("Date")
         plt.ylabel(ylabel)
@@ -794,6 +1004,8 @@ class FredDeskApp(App[None]):
             briefing = build_fiscal_briefing(snapshot)
         elif config.series_id in ENERGY_SERIES:
             briefing = build_energy_briefing(snapshot)
+        elif config.series_id in LIQUIDITY_SERIES:
+            briefing = build_liquidity_briefing(snapshot)
         elif config.series_id in UNCERTAINTY_SERIES:
             briefing = build_uncertainty_briefing(snapshot)
         else:

@@ -20,8 +20,12 @@ EVENT_REPORT_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("natural gas",), "natgas"),
     (("federal funds", "fomc", "fed interest rate"), "fed-funds"),
     (("10-year", "10 year", "treasury yield"), "treasury-10y"),
+    (("3-year", "3 year"), "treasury-10y3y"),
     (("bond auction", "tips auction"), "treasury-10y"),
     (("sofr",), "sofr-overnight"),
+    (("h.4.1", "fed balance", "balance sheet"), "fed-assets"),
+    (("reverse repo", "overnight rrp", "rrp"), "reverse-repo"),
+    (("money supply", "m2"), "m2"),
 )
 
 

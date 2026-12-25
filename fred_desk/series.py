@@ -23,6 +23,8 @@ class SeriesConfig:
     page_url: str | None = None
     update_frequency: str | None = None
     weekly_weekday: int | None = None
+    spread_long: str | None = None
+    spread_short: str | None = None
 
     @property
     def csv_url(self) -> str:
@@ -386,6 +388,33 @@ TREASURY_10Y = SeriesConfig(
     default_years=2,
 )
 
+TREASURY_3Y = SeriesConfig(
+    series_id="DGS3",
+    title="3-Year Treasury Yield",
+    release_id=18,
+    release_time=time(15, 15),
+    frequency="daily",
+    units="percent",
+    chart_ylabel="Percent",
+    default_years=2,
+)
+
+TREASURY_10Y3Y = SeriesConfig(
+    series_id="T10Y3Y",
+    title="10Y-3Y Treasury Spread",
+    release_id=18,
+    release_time=time(15, 15),
+    frequency="daily",
+    units="percent",
+    chart_ylabel="Percent",
+    default_years=2,
+    source="spread",
+    source_name="FRED",
+    page_url="https://fred.stlouisfed.org/graph/?g=u15t",
+    spread_long="DGS10",
+    spread_short="DGS3",
+)
+
 UNHCR_REFUGEES = SeriesConfig(
     series_id="UNHCRREF",
     title="UNHCR Refugees",
@@ -401,6 +430,76 @@ UNHCR_REFUGEES = SeriesConfig(
     page_url="https://www.unhcr.org/refugee-statistics",
 )
 
+FED_ASSETS = SeriesConfig(
+    series_id="WALCL",
+    title="Fed Total Assets",
+    release_id=20,
+    release_time=time(15, 30),
+    frequency="weekly",
+    units="millions",
+    chart_ylabel="Trillions",
+    default_years=10,
+    weekly_weekday=3,
+)
+
+FED_HOLDINGS = SeriesConfig(
+    series_id="WSHOSHO",
+    title="Fed Securities Held Outright",
+    release_id=20,
+    release_time=time(15, 30),
+    frequency="weekly",
+    units="millions",
+    chart_ylabel="Trillions",
+    default_years=10,
+    weekly_weekday=3,
+)
+
+BANK_RESERVES = SeriesConfig(
+    series_id="WRESBAL",
+    title="Bank Reserve Balances",
+    release_id=20,
+    release_time=time(15, 30),
+    frequency="weekly",
+    units="millions",
+    chart_ylabel="Trillions",
+    default_years=10,
+    weekly_weekday=3,
+)
+
+REVERSE_REPO = SeriesConfig(
+    series_id="RRPONTSYD",
+    title="Overnight Reverse Repo",
+    release_id=379,
+    release_time=time(13, 0),
+    frequency="daily",
+    units="billions",
+    chart_ylabel="Billions",
+    default_years=5,
+)
+
+TGA_CASH = SeriesConfig(
+    series_id="WTREGEN",
+    title="Treasury General Account",
+    release_id=20,
+    release_time=time(15, 30),
+    frequency="weekly",
+    units="millions",
+    chart_ylabel="Billions",
+    default_years=5,
+    weekly_weekday=3,
+)
+
+M2_MONEY = SeriesConfig(
+    series_id="M2SL",
+    title="M2 Money Supply",
+    release_id=21,
+    release_time=time(12, 0),
+    frequency="monthly",
+    units="billions",
+    chart_ylabel="Trillions",
+    default_years=10,
+)
+
 SERIES: dict[str, SeriesConfig] = {
     config.series_id: config
     for config in (
@@ -408,6 +507,8 @@ SERIES: dict[str, SeriesConfig] = {
         SOFR_OVERNIGHT,
         FED_FUNDS,
         TREASURY_10Y,
+        TREASURY_3Y,
+        TREASURY_10Y3Y,
         UNRATE,
         U6RATE,
         ICSA,
@@ -434,6 +535,12 @@ SERIES: dict[str, SeriesConfig] = {
         DISEASE_EMV,
         WHO_COVID,
         UNHCR_REFUGEES,
+        FED_ASSETS,
+        FED_HOLDINGS,
+        BANK_RESERVES,
+        REVERSE_REPO,
+        TGA_CASH,
+        M2_MONEY,
     )
 }
 

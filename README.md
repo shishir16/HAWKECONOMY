@@ -1,6 +1,6 @@
 # HawkEconomy
 
-A Textual terminal app for browsing FRED and related public reports. Live sections include rates, unemployment, inflation, GDP, US debt, energy prices, uncertainty, a calendar, a daily briefing, and About.
+A Textual terminal app for browsing FRED and related public reports. Live sections include rates, liquidity and quantitative easing, unemployment, inflation, GDP, US debt, energy prices, uncertainty, a calendar, a daily briefing, a historical economic dashboard, and About.
 
 ## Screenshots
 
@@ -21,19 +21,32 @@ Or use a launcher, which installs dependencies and starts the app:
 - PowerShell: `.\run.ps1`
 - macOS / Linux / Git Bash: `./run.sh`
 
+Evening snapshots on Linux:
+
+```bash
+chmod +x snapshot.sh
+./snapshot.sh              # capture today's economy snapshot now
+./snapshot.sh --print-cron # show the 5:00 PM CT crontab line
+./snapshot.sh --install-cron
+```
+
+Cron expression, cache layout, logs, and maintenance are in [batch.md](batch.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
 
 ## What it does
 
-- Left pane: collapsible Summary, Reports, Calendar, and About sections
-- Right pane: chart on top, briefing box at the bottom; Calendar shows upcoming US events; Summary scores conditions for US equities
-- Live reports: SOFR, overnight SOFR, fed funds, 10-year Treasury, unemployment, inflation, GDP growth, real GDP, US federal debt, debt/GDP, WTI, Brent, gasoline, diesel, natural gas, jet fuel, policy and world uncertainty, geopolitical risk, pandemic uncertainty, WHO COVID cases, and UNHCR refugees
+- Left pane: collapsible Summary, Reports, Calendar, About, and History sections
+- Right pane: chart on top, briefing box at the bottom; Calendar shows upcoming US events; Summary scores conditions for US equities; History charts whether the economy is improving or getting worse
+- Live reports: SOFR, overnight SOFR, fed funds, 10-year Treasury, 10Y-3Y Treasury spread, Fed assets, Fed securities holdings, bank reserves, overnight reverse repo, Treasury cash, M2, unemployment, inflation, GDP growth, real GDP, US federal debt, debt/GDP, WTI, Brent, gasoline, diesel, natural gas, jet fuel, policy and world uncertainty, geopolitical risk, pandemic uncertainty, WHO COVID cases, and UNHCR refugees
 - Calendar: next 15 days of high/medium US releases, with Expected and Previous when published; select a linked row to open the matching FRED chart
-- Summary: Assessment scores from 1 to 10, plus sector SPDR outlooks for XLB, XLC, XLE, XLF, XLI, XLK, XLP, XLRE, XLU, XLV, and XLY
+- Summary: Assessment scores from 1 to 10, including liquidity and QE, plus sector SPDR outlooks for XLB, XLC, XLE, XLF, XLI, XLK, XLP, XLRE, XLU, XLV, and XLY
 - Daily Briefing: one note that combines the summary scores, today's calendar, and the latest releases
+- Historical Economic Dashboard: evening snapshots of the scorecard, with bar charts of the overall score and factor changes
 - About: hawk ASCII art and a short description of HawkEconomy
+- Linux cron: `./snapshot.sh --install-cron` captures a dated economy snapshot every evening at 5:00 PM CT and saves it under `.cache/snapshots/`. See [batch.md](batch.md)
 - Grok: set `XAI_API_KEY` or add a key in Settings (`s`), then ask Grok from the Summary screen
 - Each series is cached under `.cache/<SERIES_ID>/`
 - Cache metadata records the next update time; the app refreshes after that time
@@ -42,8 +55,8 @@ MIT. See [LICENSE](LICENSE).
 
 ## Keys
 
-- `r` refresh the current report, calendar, summary, or daily briefing
+- `r` refresh the current report, calendar, summary, daily briefing, or historical dashboard
 - `a` toggle full history vs the default chart window
 - `s` open Settings for the Grok API key and model
 - `q` quit
-- Click a Summary, Reports, Calendar, or About heading to collapse or expand that section
+- Click a Summary, Reports, Calendar, About, or History heading to collapse or expand that section

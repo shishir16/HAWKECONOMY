@@ -242,6 +242,10 @@ def resolve_next_update(config: SeriesConfig, now: datetime) -> datetime:
         return datetime.combine(next_thursday(candidate), config.release_time, tzinfo=CT)
     if config.source == "unhcr":
         return fallback_next_update(config, now)
+    if config.source == "spread":
+        if not config.spread_long:
+            return fallback_next_update(config, now)
+        return resolve_next_update(series_by_id(config.spread_long), now)
     if config.source != "fred" or config.release_id <= 0:
         return fallback_next_update(config, now)
 
@@ -318,8 +322,41 @@ def snapshot_from_csv(
     return SeriesSnapshot(meta=meta, observations=observations)
 
 
+def refresh_spread_series(config: SeriesConfig, force_refresh: bool = True) -> SeriesSnapshot:
+    from fred_desk.rates import observations_csv, spread_observations
+
+    if not config.spread_long or not config.spread_short:
+        raise FetchError(f"{config.series_id} is missing spread components")
+    long_snap = load_series(config.spread_long, force_refresh=force_refresh)
+    short_snap = load_series(config.spread_short, force_refresh=force_refresh)
+    observations = spread_observations(long_snap.observations, short_snap.observations)
+    if not observations:
+        raise FetchError(f"Could not align {config.spread_long} and {config.spread_short}")
+    csv_text = observations_csv(config.series_id, observations)
+    fetched_at = now_ct()
+    source_updated = long_snap.meta.source_updated or short_snap.meta.source_updated
+    next_update = min(
+        datetime.fromisoformat(long_snap.meta.next_update_at),
+        datetime.fromisoformat(short_snap.meta.next_update_at),
+    )
+    snapshot = snapshot_from_csv(
+        config,
+        csv_text,
+        fetched_at=fetched_at,
+        source_updated=source_updated,
+        next_update=next_update,
+        from_cache=long_snap.meta.from_cache and short_snap.meta.from_cache and not force_refresh,
+        stale=long_snap.meta.stale or short_snap.meta.stale,
+        warning=long_snap.meta.warning or short_snap.meta.warning,
+    )
+    write_cache(config.series_id, csv_text, snapshot.meta)
+    return snapshot
+
+
 def refresh_series(config: SeriesConfig) -> SeriesSnapshot:
     fetched_at = now_ct()
+    if config.source == "spread":
+        return refresh_spread_series(config, force_refresh=True)
     if config.source == "fred":
         csv_text = fetch_text(config.csv_url)
         source_updated = scrape_source_updated(config.series_url)
@@ -340,6 +377,24 @@ def refresh_series(config: SeriesConfig) -> SeriesSnapshot:
 
 def load_series(series_id: str, force_refresh: bool = False) -> SeriesSnapshot:
     config = series_by_id(series_id)
+    if config.source == "spread":
+        try:
+            return refresh_spread_series(config, force_refresh=force_refresh)
+        except FetchError as exc:
+            cached_csv = read_cached_csv(config.series_id)
+            cached_meta = read_cached_meta(config.series_id)
+            if cached_csv and cached_meta:
+                return snapshot_from_csv(
+                    config,
+                    cached_csv,
+                    fetched_at=datetime.fromisoformat(cached_meta.fetched_at),
+                    source_updated=cached_meta.source_updated,
+                    next_update=datetime.fromisoformat(cached_meta.next_update_at),
+                    from_cache=True,
+                    stale=True,
+                    warning=f"Using cached {config.title} data because refresh failed: {exc}",
+                )
+            raise
     cached_csv = read_cached_csv(config.series_id)
     cached_meta = read_cached_meta(config.series_id)
     current = now_ct()

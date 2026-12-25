@@ -21,6 +21,10 @@ SUMMARY_SERIES = (
     "USEPUINDXD",
     "GPRD",
     "WUIGLOBALWEIGHTAVG",
+    "WALCL",
+    "WRESBAL",
+    "RRPONTSYD",
+    "M2SL",
 )
 
 SECTOR_ETFS = (
@@ -291,6 +295,76 @@ def _uncertainty_score(snapshots: dict[str, SeriesSnapshot]) -> FactorScore:
     )
 
 
+def _liquidity_score(snapshots: dict[str, SeriesSnapshot]) -> FactorScore:
+    assets = snapshots.get("WALCL")
+    reserves = snapshots.get("WRESBAL")
+    rrp = snapshots.get("RRPONTSYD")
+    m2 = snapshots.get("M2SL")
+    if assets is None and reserves is None and rrp is None and m2 is None:
+        return FactorScore("Liquidity", 5, "n/a", "Liquidity and QE data is unavailable.")
+
+    score = 6.0
+    bits: list[str] = []
+    if assets is not None:
+        latest = _latest(assets)
+        year_ago = _year_ago(assets)
+        yoy = (latest.value / year_ago.value - 1.0) * 100.0 if year_ago.value else 0.0
+        bits.append(f"Fed assets {format_value(series_by_id('WALCL'), latest.value)} ({yoy:+.1f}% year)")
+        if yoy >= 2.0:
+            score += 1.5
+        elif yoy >= 0.5:
+            score += 0.5
+        elif yoy <= -3.0:
+            score -= 2.0
+        elif yoy <= -1.0:
+            score -= 1.0
+    if reserves is not None:
+        latest = _latest(reserves)
+        reserves_tn = latest.value / 1_000_000
+        bits.append(f"reserves {format_value(series_by_id('WRESBAL'), latest.value)}")
+        if reserves_tn >= 2.95:
+            score += 1.0
+        elif reserves_tn >= 2.5:
+            score += 0.5
+        elif reserves_tn < 2.0:
+            score -= 1.5
+    if rrp is not None:
+        latest = _latest(rrp)
+        bits.append(f"ON RRP {format_value(series_by_id('RRPONTSYD'), latest.value)}")
+        if latest.value >= 500:
+            score += 0.5
+        elif latest.value < 50:
+            score -= 0.5
+    if m2 is not None:
+        latest = _latest(m2)
+        year_ago = _year_ago(m2)
+        yoy = (latest.value / year_ago.value - 1.0) * 100.0 if year_ago.value else 0.0
+        bits.append(f"M2 {yoy:+.1f}% year")
+        if yoy >= 6.0:
+            score += 1.0
+        elif yoy >= 3.0:
+            score += 0.5
+        elif yoy < 0.0:
+            score -= 1.5
+
+    if score >= 7:
+        reason = (
+            "Fed liquidity is supportive: the balance sheet, reserves, or money supply "
+            "are adding cash that can lift equity valuations."
+        )
+    elif score <= 5:
+        reason = (
+            "Liquidity is tighter: QT, thinner reserves, or slower money growth "
+            "are a headwind for risk assets."
+        )
+    else:
+        reason = (
+            "Liquidity is mixed. QE/QT, bank reserves, reverse repo, and M2 are "
+            "neither a clear tailwind nor a crisis squeeze."
+        )
+    return FactorScore("Liquidity", _clamp(score), "; ".join(bits), reason)
+
+
 def _fiscal_score(snapshots: dict[str, SeriesSnapshot]) -> FactorScore:
     snap = snapshots.get("GFDEGDQ188S")
     if snap is None:
@@ -327,8 +401,9 @@ def _sector_outlooks(factors: dict[str, FactorScore]) -> list[SectorOutlook]:
     rates = factors["Rates"].score
     energy = factors["Energy"].score
     uncertainty = factors["Uncertainty"].score
+    liquidity = factors["Liquidity"].score
     broad = _clamp(
-        (unemployment + inflation + growth + rates + energy + uncertainty) / 6
+        (unemployment + inflation + growth + rates + energy + uncertainty + liquidity) / 7
     )
 
     specs = {
@@ -345,24 +420,24 @@ def _sector_outlooks(factors: dict[str, FactorScore]) -> list[SectorOutlook]:
             "Energy stocks usually do better when oil and fuel prices are firm.",
         ),
         "XLF": (
-            _clamp((rates + unemployment + growth) / 3),
-            "Financials can handle moderate rates if jobs and growth stay intact.",
+            _clamp((rates + unemployment + growth + liquidity) / 4),
+            "Financials can handle moderate rates if jobs, growth, and liquidity stay intact.",
         ),
         "XLI": (
             _clamp((growth + energy + unemployment) / 3),
             "Industrials need growth and manageable diesel and input costs.",
         ),
         "XLK": (
-            _clamp((growth + rates + uncertainty) / 3),
-            "Technology is sensitive to growth, funding costs, and risk appetite.",
+            _clamp((growth + rates + uncertainty + liquidity) / 4),
+            "Technology is sensitive to growth, funding costs, liquidity, and risk appetite.",
         ),
         "XLP": (
             _clamp((11 - uncertainty + inflation + 6) / 3),
             "Staples are defensive when uncertainty is high, but they are not a high-beta growth play.",
         ),
         "XLRE": (
-            _clamp((rates + inflation + unemployment) / 3),
-            "Real estate is helped by easier rates and hurt by sticky inflation.",
+            _clamp((rates + inflation + unemployment + liquidity) / 4),
+            "Real estate is helped by easier rates and liquidity, and hurt by sticky inflation.",
         ),
         "XLU": (
             _clamp((rates + 11 - uncertainty + 6) / 3),
@@ -373,8 +448,8 @@ def _sector_outlooks(factors: dict[str, FactorScore]) -> list[SectorOutlook]:
             "Health care is relatively defensive when uncertainty is elevated.",
         ),
         "XLY": (
-            _clamp((unemployment + inflation + energy + growth) / 4),
-            "Discretionary spending needs jobs, tolerable inflation, and manageable pump prices.",
+            _clamp((unemployment + inflation + energy + growth + liquidity) / 5),
+            "Discretionary spending needs jobs, tolerable inflation, manageable pump prices, and easy enough liquidity.",
         ),
     }
     outlooks: list[SectorOutlook] = []
@@ -401,6 +476,7 @@ def build_market_summary(
         _inflation_score(data),
         _growth_score(data),
         _rates_score(data),
+        _liquidity_score(data),
         _energy_score(data),
         _uncertainty_score(data),
         _fiscal_score(data),

@@ -7,18 +7,19 @@ from pathlib import Path
 from fred_desk import __version__
 
 APP_NAME = "HawkEconomy"
-APP_TAGLINE = "US economic reports, calendar, summary, and daily briefing"
+APP_TAGLINE = "US economic reports, calendar, summary, briefing, and history"
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _HAWK_PATH = _PACKAGE_DIR / "hawk.txt"
 
 FEATURES = [
-    ("Summary", "1-10 scores for unemployment, inflation, growth, rates, energy, uncertainty, and debt"),
+    ("Summary", "1-10 scores for unemployment, inflation, growth, rates, liquidity, energy, uncertainty, and debt"),
     ("Daily Briefing", "One note that combines the summary, today's calendar, and the latest releases"),
-    ("Reports", "FRED and related charts for rates, labor, inflation, GDP, debt, energy, and uncertainty"),
+    ("History", "Evening snapshots and bar charts that show whether the economy is improving or getting worse"),
+    ("Reports", "FRED and related charts for rates, liquidity and QE, labor, inflation, GDP, debt, energy, and uncertainty"),
     ("Calendar", "Next 15 days of important US releases, with Expected, Previous, and linked charts"),
     ("Grok", "Ask follow-up questions when XAI_API_KEY or a Settings key is available"),
-    ("Local cache", "Series and calendar data saved under .cache, with next-update times"),
+    ("Local cache", "Series, calendar, and dated economy snapshots saved under .cache"),
 ]
 
 
